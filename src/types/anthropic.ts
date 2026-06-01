@@ -88,6 +88,16 @@ export interface AnthropicUsage {
 }
 
 // Streaming event types
+export type AnthropicStreamEvent =
+    | AnthropicMessageStartEvent
+    | AnthropicContentBlockStartEvent
+    | AnthropicContentBlockDeltaEvent
+    | AnthropicContentBlockStopEvent
+    | AnthropicMessageDeltaEvent
+    | AnthropicMessageStopEvent
+    | AnthropicPingEvent
+    | AnthropicErrorEvent;
+
 export interface AnthropicMessageStartEvent {
     type: 'message_start';
     message: Omit<AnthropicMessageResponse, 'content'> & { content: [] };
