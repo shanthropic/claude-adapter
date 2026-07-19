@@ -287,6 +287,16 @@ describe('Config Utilities', () => {
       expect(nextConfig.proxyAuthToken).toBe('stable-token');
       expect(nextConfig.baseUrl).toBe('https://new-provider.test');
     });
+
+    it('should leave a new provider config unchanged when no previous token exists', () => {
+      const nextConfig = {
+        baseUrl: 'https://new-provider.test',
+        apiKey: 'new-key',
+        models: { opus: 'new', sonnet: 'new', haiku: 'new' },
+      };
+
+      expect(preserveProxyAuthToken(nextConfig, null)).toBe(nextConfig);
+    });
   });
 
   describe('getClaudePaths', () => {

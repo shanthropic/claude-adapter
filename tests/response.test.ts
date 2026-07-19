@@ -235,6 +235,48 @@ describe('Response Converter', () => {
       expect(result.content[1].type).toBe('tool_use');
     });
 
+    it('should preserve malformed tool arguments as raw input', () => {
+      const response = {
+        id: 'malformed-tool-arguments',
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_bad_json',
+                  type: 'function',
+                  function: { name: 'broken_tool', arguments: '{not-json' },
+                },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      } as any;
+
+      const result = convertResponseToAnthropic(response, 'claude');
+      expect((result.content[0] as any).input).toEqual({ raw: '{not-json' });
+    });
+
+    it.each(['content_filter', 'future_finish_reason'])(
+      'should safely map %s finish reasons to end_turn',
+      (finishReason) => {
+        const response = {
+          id: 'finish-reason',
+          choices: [
+            {
+              message: { role: 'assistant', content: 'Done' },
+              finish_reason: finishReason,
+            },
+          ],
+        } as any;
+
+        expect(convertResponseToAnthropic(response, 'claude').stop_reason).toBe('end_turn');
+      }
+    );
+
     it('should reject an upstream response without a completion choice', () => {
       const response = {
         id: 'empty',

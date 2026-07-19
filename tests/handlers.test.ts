@@ -256,6 +256,40 @@ describe('Error Response Handling', () => {
     expect(mockReply.code).toHaveBeenCalledWith(500);
   });
 
+  it.each([
+    ['a string rejection', 'provider disconnected', 500],
+    ['an object rejection', { reason: 'provider disconnected' }, 500],
+    ['a valid upstream status', Object.assign(new Error('Unavailable'), { status: 503 }), 503],
+  ])('should normalize %s safely', async (_label, rejection, expectedStatus) => {
+    jest.clearAllMocks();
+    mockCreateChatCompletion.mockRejectedValue(rejection);
+    const handler = handlersModule.createMessagesHandler({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'test-key',
+      models: { opus: 'gpt-4', sonnet: 'gpt-4', haiku: 'gpt-4' },
+      proxyAuthToken: 'test-proxy-token',
+    });
+    const mockReply = {
+      header: jest.fn().mockReturnThis(),
+      code: jest.fn().mockReturnThis(),
+      send: jest.fn().mockReturnThis(),
+    };
+
+    await handler(
+      {
+        headers: { authorization: 'Bearer test-proxy-token' },
+        body: {
+          model: 'claude-test',
+          max_tokens: 10,
+          messages: [{ role: 'user', content: 'test' }],
+        },
+      },
+      mockReply
+    );
+
+    expect(mockReply.code).toHaveBeenCalledWith(expectedStatus);
+  });
+
   describe('Successful Requests', () => {
     const config = {
       baseUrl: 'https://api.openai.com/v1',
