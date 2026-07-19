@@ -6,6 +6,21 @@ The format follows **Keep a Changelog** and this project adheres to **Semantic V
 
 ---
 
+## [2.2.1] — 2026-07-18
+
+### Security
+
+- Bound the proxy exclusively to `127.0.0.1`, removed wildcard CORS, and added generated bearer/API-key authentication for `/v1/messages`.
+- Added automatic migration from the public `default` token and restricted adapter-owned files to the current user on POSIX systems.
+- Redacted complete upstream error response bodies from local error logs.
+
+### Fixed
+
+- Bounded provider-supplied streaming tool IDs, removed request-ID whitespace, normalized invalid upstream statuses, and handled malformed non-stream responses.
+- Integrated Fastify's manual streaming lifecycle and cleared graceful-shutdown timers after successful close.
+
+---
+
 ## [2.2.0] — 2026-05-30
 
 ### Added

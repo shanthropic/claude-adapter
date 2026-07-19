@@ -2,7 +2,8 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import OpenAI from 'openai';
 import { AnthropicMessageRequest } from '../types/anthropic';
-import { AdapterConfig } from '../types/config';
+import { ActiveAdapterConfig } from '../types/config';
+import { timingSafeEqual } from 'crypto';
 import { convertRequestToOpenAI } from '../converters/request';
 import { isAzureOpenAIEndpoint } from '../utils/provider';
 import { convertResponseToAnthropic, createErrorResponse } from '../converters/response';
@@ -17,189 +18,252 @@ import { recordError } from '../utils/errorLog';
 let requestIdCounter = 0;
 
 function generateRequestId(): string {
-    requestIdCounter++;
-    const timestamp = Date.now().toString(36);
-    const counter = requestIdCounter.toString(36).padStart(4, '0');
-    return `req_${timestamp}_${counter} `;
+  requestIdCounter++;
+  const timestamp = Date.now().toString(36);
+  const counter = requestIdCounter.toString(36).padStart(4, '0');
+  return `req_${timestamp}_${counter}`;
+}
+
+function matchesProxyToken(value: string | string[] | undefined, expectedToken: string): boolean {
+  if (typeof value !== 'string') {
+    return false;
+  }
+
+  const received = Buffer.from(value);
+  const expected = Buffer.from(expectedToken);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
+function isAuthenticated(request: FastifyRequest, expectedToken: string): boolean {
+  const authorization = request.headers.authorization;
+  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+    return matchesProxyToken(authorization.slice('Bearer '.length), expectedToken);
+  }
+
+  return matchesProxyToken(request.headers['x-api-key'], expectedToken);
 }
 
 /**
  * Handle POST /v1/messages requests
  */
-export function createMessagesHandler(config: AdapterConfig) {
-    const isAzure = isAzureOpenAIEndpoint(config.baseUrl);
-    const openai = new OpenAI({
-        baseURL: config.baseUrl,
-        apiKey: config.apiKey,
-    });
+export function createMessagesHandler(config: ActiveAdapterConfig) {
+  const isAzure = isAzureOpenAIEndpoint(config.baseUrl);
+  const openai = new OpenAI({
+    baseURL: config.baseUrl,
+    apiKey: config.apiKey,
+  });
 
-    return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-        const requestId = generateRequestId();
-        const log = logger.withRequestId(requestId);
+  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const requestId = generateRequestId();
+    const log = logger.withRequestId(requestId);
 
-        // Add request ID to response headers for client tracing
-        reply.header('X-Request-Id', requestId);
+    // Add request ID to response headers for client tracing
+    reply.header('X-Request-Id', requestId);
 
-        try {
-            // Validate request before processing
-            const validation = validateAnthropicRequest(request.body);
-            if (!validation.valid) {
-                const errorMessage = formatValidationErrors(validation.errors);
-                log.warn('Invalid request', { errors: validation.errors });
-                const errorResponse = createErrorResponse(new Error(errorMessage), 400);
-                reply.code(400).send({ error: errorResponse.error });
-                return;
-            }
+    if (!isAuthenticated(request, config.proxyAuthToken)) {
+      const errorResponse = createErrorResponse(
+        new Error('Invalid proxy authentication token'),
+        401
+      );
+      reply.code(401).send({ error: errorResponse.error });
+      return;
+    }
 
-            const anthropicRequest = request.body as AnthropicMessageRequest;
-            const targetModel = anthropicRequest.model;
-            const isStreaming = anthropicRequest.stream ?? false;
+    try {
+      // Validate request before processing
+      const validation = validateAnthropicRequest(request.body);
+      if (!validation.valid) {
+        const errorMessage = formatValidationErrors(validation.errors);
+        log.warn('Invalid request', { errors: validation.errors });
+        const errorResponse = createErrorResponse(new Error(errorMessage), 400);
+        reply.code(400).send({ error: errorResponse.error });
+        return;
+      }
 
-            log.info(`→ ${targetModel} [sent]`);
+      const anthropicRequest = request.body as AnthropicMessageRequest;
+      const targetModel = anthropicRequest.model;
+      const isStreaming = anthropicRequest.stream ?? false;
 
-            // Determine tool calling style from config
-            const toolStyle = config.toolFormat || 'native';
+      log.info(`→ ${targetModel} [sent]`);
 
-            // Convert request to OpenAI format
-            const openaiRequest = convertRequestToOpenAI(anthropicRequest, targetModel, toolStyle, isAzure);
+      // Determine tool calling style from config
+      const toolStyle = config.toolFormat || 'native';
 
-            // Log tool calling mode when tools are present
-            if (toolStyle === 'xml' && anthropicRequest.tools?.length) {
-                log.info(`Using XML tool calling mode (${anthropicRequest.tools.length} tools)`);
-            }
+      // Convert request to OpenAI format
+      const openaiRequest = convertRequestToOpenAI(
+        anthropicRequest,
+        targetModel,
+        toolStyle,
+        isAzure
+      );
 
-            if (isStreaming) {
-                if (toolStyle === 'xml') {
-                    await handleXmlStreamingRequest(openai, openaiRequest, reply, anthropicRequest.model, config.baseUrl, log);
-                } else {
-                    await handleStreamingRequest(openai, openaiRequest, reply, anthropicRequest.model, config.baseUrl, log);
-                }
-            } else {
-                await handleNonStreamingRequest(openai, openaiRequest, reply, anthropicRequest.model, config.baseUrl, log);
-            }
+      // Log tool calling mode when tools are present
+      if (toolStyle === 'xml' && anthropicRequest.tools?.length) {
+        log.info(`Using XML tool calling mode (${anthropicRequest.tools.length} tools)`);
+      }
 
-            log.info(`← ${targetModel} [received]`);
-        } catch (error) {
-            const body = request.body as any;
-            handleError(error as Error, reply, log, {
-                requestId,
-                provider: config.baseUrl,
-                modelName: body?.model ?? 'unknown',
-                streaming: body?.stream ?? false
-            });
+      if (isStreaming) {
+        if (toolStyle === 'xml') {
+          await handleXmlStreamingRequest(
+            openai,
+            openaiRequest,
+            reply,
+            anthropicRequest.model,
+            config.baseUrl,
+            log
+          );
+        } else {
+          await handleStreamingRequest(
+            openai,
+            openaiRequest,
+            reply,
+            anthropicRequest.model,
+            config.baseUrl,
+            log
+          );
         }
-    };
+      } else {
+        await handleNonStreamingRequest(
+          openai,
+          openaiRequest,
+          reply,
+          anthropicRequest.model,
+          config.baseUrl,
+          log
+        );
+      }
+
+      log.info(`← ${targetModel} [received]`);
+    } catch (error) {
+      const body = request.body as any;
+      handleError(error as Error, reply, log, {
+        requestId,
+        provider: config.baseUrl,
+        modelName: body?.model ?? 'unknown',
+        streaming: body?.stream ?? false,
+      });
+    }
+  };
 }
 
 /**
  * Handle non-streaming API request
  */
 async function handleNonStreamingRequest(
-    openai: OpenAI,
-    openaiRequest: any,
-    reply: FastifyReply,
-    originalModel: string,
-    provider: string,
-    log: RequestLogger
+  openai: OpenAI,
+  openaiRequest: any,
+  reply: FastifyReply,
+  originalModel: string,
+  provider: string,
+  log: RequestLogger
 ): Promise<void> {
-    log.debug('Making non-streaming request');
+  log.debug('Making non-streaming request');
 
-    const response = await openai.chat.completions.create({
-        ...openaiRequest,
-        stream: false,
+  const response = await openai.chat.completions.create({
+    ...openaiRequest,
+    stream: false,
+  });
+
+  log.debug('Response received', {
+    finishReason: response.choices[0]?.finish_reason,
+    usage: response.usage,
+  });
+
+  // Record token usage
+  if (response.usage) {
+    recordUsage({
+      provider,
+      modelName: originalModel,
+      model: response.model,
+      inputTokens: response.usage.prompt_tokens,
+      outputTokens: response.usage.completion_tokens,
+      cachedInputTokens: response.usage.prompt_tokens_details?.cached_tokens,
+      streaming: false,
     });
+  }
 
-    log.debug('Response received', {
-        finishReason: response.choices[0]?.finish_reason,
-        usage: response.usage
-    });
-
-    // Record token usage
-    if (response.usage) {
-        recordUsage({
-            provider,
-            modelName: originalModel,
-            model: response.model,
-            inputTokens: response.usage.prompt_tokens,
-            outputTokens: response.usage.completion_tokens,
-            cachedInputTokens: response.usage.prompt_tokens_details?.cached_tokens,
-            streaming: false
-        });
-    }
-
-    const anthropicResponse = convertResponseToAnthropic(response as any, originalModel);
-    reply.send(anthropicResponse);
+  const anthropicResponse = convertResponseToAnthropic(response as any, originalModel);
+  reply.send(anthropicResponse);
 }
 
 /**
  * Handle streaming API request
  */
 async function handleStreamingRequest(
-    openai: OpenAI,
-    openaiRequest: any,
-    reply: FastifyReply,
-    originalModel: string,
-    provider: string,
-    log: RequestLogger
+  openai: OpenAI,
+  openaiRequest: any,
+  reply: FastifyReply,
+  originalModel: string,
+  provider: string,
+  log: RequestLogger
 ): Promise<void> {
-    log.debug('Making streaming request');
+  log.debug('Making streaming request');
 
-    const stream = await openai.chat.completions.create({
-        ...openaiRequest,
-        stream: true,
-    } as OpenAI.ChatCompletionCreateParamsStreaming);
+  const stream = await openai.chat.completions.create({
+    ...openaiRequest,
+    stream: true,
+  } as OpenAI.ChatCompletionCreateParamsStreaming);
 
-    await streamOpenAIToAnthropic(stream as any, reply, originalModel, provider);
-    log.debug('Streaming completed');
+  reply.hijack();
+  await streamOpenAIToAnthropic(stream as any, reply, originalModel, provider);
+  log.debug('Streaming completed');
 }
 
 /**
  * Handle XML streaming API request (for models without native tool calling)
  */
 async function handleXmlStreamingRequest(
-    openai: OpenAI,
-    openaiRequest: any,
-    reply: FastifyReply,
-    originalModel: string,
-    provider: string,
-    log: RequestLogger
+  openai: OpenAI,
+  openaiRequest: any,
+  reply: FastifyReply,
+  originalModel: string,
+  provider: string,
+  log: RequestLogger
 ): Promise<void> {
-    log.debug('Making XML streaming request (experimental)');
+  log.debug('Making XML streaming request (experimental)');
 
-    const stream = await openai.chat.completions.create({
-        ...openaiRequest,
-        stream: true,
-    } as OpenAI.ChatCompletionCreateParamsStreaming);
+  const stream = await openai.chat.completions.create({
+    ...openaiRequest,
+    stream: true,
+  } as OpenAI.ChatCompletionCreateParamsStreaming);
 
-    await streamXmlOpenAIToAnthropic(stream as any, reply, originalModel, provider);
-    log.debug('XML streaming completed');
+  reply.hijack();
+  await streamXmlOpenAIToAnthropic(stream as any, reply, originalModel, provider);
+  log.debug('XML streaming completed');
 }
 
 /**
  * Handle errors and send appropriate response
  */
 function handleError(
-    error: Error,
-    reply: FastifyReply,
-    log: RequestLogger,
-    context?: { requestId: string; provider: string; modelName: string; streaming: boolean }
+  caughtError: unknown,
+  reply: FastifyReply,
+  log: RequestLogger,
+  context?: { requestId: string; provider: string; modelName: string; streaming: boolean }
 ): void {
-    let statusCode = 500;
+  const error =
+    caughtError instanceof Error
+      ? caughtError
+      : new Error(typeof caughtError === 'string' ? caughtError : 'Unknown request failure');
+  const rawStatus =
+    typeof caughtError === 'object' && caughtError !== null && 'status' in caughtError
+      ? (caughtError as { status?: unknown }).status
+      : undefined;
+  const statusCode =
+    typeof rawStatus === 'number' &&
+    Number.isInteger(rawStatus) &&
+    rawStatus >= 400 &&
+    rawStatus <= 599
+      ? rawStatus
+      : 500;
 
-    // Try to extract status code from OpenAI error
-    if ('status' in error) {
-        statusCode = (error as any).status;
-    }
+  log.error('Request failed', error, { statusCode });
 
-    log.error('Request failed', error, { statusCode });
+  // Record error to file if context is available
+  if (context) {
+    recordError(error, context);
+  }
 
-    // Record error to file if context is available
-    if (context) {
-        recordError(error, context);
-    }
-
-    const errorResponse = createErrorResponse(error, statusCode);
-    reply.code(errorResponse.status).send({ error: errorResponse.error });
+  const errorResponse = createErrorResponse(error, statusCode);
+  reply.code(errorResponse.status).send({ error: errorResponse.error });
 }
-
-

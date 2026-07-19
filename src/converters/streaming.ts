@@ -1,17 +1,53 @@
 // Streaming converter: OpenAI SSE → Anthropic SSE
 import { FastifyReply } from 'fastify';
 import { Stream } from 'openai/streaming';
-import { AnthropicMessageResponse, AnthropicUsage } from '../types/anthropic';
 import { OpenAIStreamChunk, OpenAIStreamToolCall } from '../types/openai';
 import { generateToolUseId } from './tools';
 import { recordUsage } from '../utils/tokenUsage';
 import { recordError } from '../utils/errorLog';
 
-// Global counter and set for unique tool IDs within this process
+// Global counter and bounded registry for unique tool IDs within this process.
 let toolIdCounter = 0;
-export const usedToolIds = new Set<string>();
 
-export function generateUniqueToolId(): string {
+export class BoundedToolIdRegistry {
+  private readonly ids = new Set<string>();
+
+  constructor(
+    private readonly maxEntries: number = 10000,
+    private readonly pruneCount: number = 5000
+  ) {}
+
+  has(id: string): boolean {
+    return this.ids.has(id);
+  }
+
+  /** Reserve an ID and return whether it had not been seen before. */
+  claim(id: string): boolean {
+    if (this.ids.has(id)) {
+      return false;
+    }
+
+    this.ids.add(id);
+    if (this.ids.size > this.maxEntries) {
+      const idsToRemove = Math.min(this.pruneCount, this.ids.size);
+      const iterator = this.ids.values();
+      for (let i = 0; i < idsToRemove; i++) {
+        const oldest = iterator.next().value;
+        if (oldest === undefined) break;
+        this.ids.delete(oldest);
+      }
+    }
+    return true;
+  }
+
+  get size(): number {
+    return this.ids.size;
+  }
+}
+
+const usedToolIds = new BoundedToolIdRegistry();
+
+function generateUniqueToolId(): string {
   let id: string;
   do {
     toolIdCounter++;
@@ -21,15 +57,7 @@ export function generateUniqueToolId(): string {
     id = `call_${timestamp}_${counter}_${random}`;
   } while (usedToolIds.has(id));
 
-  usedToolIds.add(id);
-
-  // Clean up old IDs periodically to prevent memory leak (keep last 10000)
-  if (usedToolIds.size > 10000) {
-    const idsArray = Array.from(usedToolIds);
-    for (let i = 0; i < 5000; i++) {
-      usedToolIds.delete(idsArray[i]);
-    }
-  }
+  usedToolIds.claim(id);
 
   return id;
 }
@@ -98,8 +126,14 @@ export async function streamOpenAIToAnthropic(
     // Send final events
     finishStream(state, raw);
   } catch (error) {
-    sendErrorEvent(error as Error, state, raw);
+    sendErrorEvent(normalizeStreamingError(error), state, raw);
   }
+}
+
+function normalizeStreamingError(error: unknown): Error {
+  return error instanceof Error
+    ? error
+    : new Error(typeof error === 'string' ? error : 'Unknown streaming failure');
 }
 
 function processChunk(chunk: OpenAIStreamChunk, state: StreamingState, raw: any): void {
@@ -179,9 +213,8 @@ function processToolCallDelta(
     // This ID must match when tool results are sent back
     // If OpenAI doesn't provide an ID, generate a guaranteed unique one
     let toolId: string;
-    if (toolCall.id && !usedToolIds.has(toolCall.id)) {
+    if (toolCall.id && usedToolIds.claim(toolCall.id)) {
       toolId = toolCall.id;
-      usedToolIds.add(toolId);
     } else {
       toolId = generateUniqueToolId();
     }
