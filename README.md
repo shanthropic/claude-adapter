@@ -30,7 +30,7 @@ This adapter effectively "tricks" Claude Code into communicating with models it 
 ### Key Features
 
 - 🔄 **Protocol Translation Layer** — Implements a robust bi-directional conversion engine that maps Anthropic's message format to OpenAI's chat completion schema on the fly.
-- 🌊 **Server-Sent Events (SSE) Streaming** — Provides full support for real-time response streaming, ensuring that the interactive feel of Claude Code is preserved even when backend by different models.
+- 🌊 **Server-Sent Events (SSE) Streaming** — Provides full support for real-time response streaming, preserving the interactive feel of Claude Code even when backed by different models.
 - 🛠️ **Tool Invocation Compatibility** — seamlessly translates tool definitions and function call requests, allowing complex agentic workflows to function correctly across model boundaries.
 - ⚡ **Zero-Configuration Initialization** — Features an interactive CLI setup wizard that automates the generation of configuration files and environment variables.
 - 🔌 **Authenticated Local Proxying** — Listens only on `127.0.0.1` and requires a generated proxy token, without modifying the Claude Code binary.
@@ -207,11 +207,13 @@ claude-adapter --port 3000
 <details>
 <summary><strong>Authentication Failures</strong></summary>
 
-If you encounter 401 errors, your API key may be invalid or expired. Rerun the configuration wizard:
+An immediate local `401` means Claude Code's proxy token does not match `proxyAuthToken` in `~/.claude-adapter/config.json`. Restart Claude Code after upgrading so it reloads the adapter-managed settings. If the mismatch remains, rerun the configuration workflow to refresh those settings:
 
 ```bash
 claude-adapter --reconfigure
 ```
+
+Authentication errors returned after a request reaches the upstream provider usually indicate that the provider API key is invalid or expired. Reconfigure the adapter with a valid provider key in that case.
 
 </details>
 

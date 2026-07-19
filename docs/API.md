@@ -22,10 +22,10 @@ Authorization: Bearer <proxyAuthToken>
 
 ```typescript
 {
-  model: string;           // Required: Model name (passed through directly)
+  model: string;           // Required: Upstream model name (passed through)
   max_tokens: number;      // Required: Maximum tokens in response
   messages: Message[];     // Required: Array of conversation messages
-  system?: string;         // Optional: System prompt
+  system?: string | AnthropicSystemContent[]; // Optional: System prompt
   temperature?: number;    // Optional: 0-1, sampling temperature
   top_p?: number;          // Optional: 0-1, nucleus sampling
   stream?: boolean;        // Optional: Enable streaming responses
@@ -39,10 +39,12 @@ Authorization: Bearer <proxyAuthToken>
 
 ```typescript
 {
-  role: 'user' | 'assistant';
-  content: string | ContentBlock[];
+  role: string;                         // Unknown string roles are accepted
+  content?: string | ContentBlock[];    // Missing content is skipped during conversion
 }
 ```
+
+Unknown roles are mapped to `assistant` for forward compatibility with Claude Code hook and attachment messages. If every message is skipped because its content is missing, conversion fails locally with a controlled error instead of forwarding an empty message list.
 
 **Response (Non-streaming):**
 
@@ -53,11 +55,12 @@ Authorization: Bearer <proxyAuthToken>
   role: 'assistant';
   content: ContentBlock[];
   model: string;
-  stop_reason: 'end_turn' | 'max_tokens' | 'tool_use' | null;
+  stop_reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null;
   stop_sequence: string | null;
   usage: {
     input_tokens: number;
     output_tokens: number;
+    cache_read_input_tokens?: number;
   };
 }
 ```
@@ -163,6 +166,9 @@ All errors follow Anthropic's error format:
 | 404 | `not_found_error` |
 | 429 | `rate_limit_error` |
 | 500 | `api_error` |
+| 502 | `api_error` |
+
+Caught statuses are forwarded only when they are integers in the `400–599` range; all other caught status values are normalized to `500`. A `502` is returned when an upstream non-streaming response has no usable completion choice or message. If only upstream usage data is absent, the completion is returned with zero-valued usage fields and no fabricated usage record is written locally.
 
 ---
 
@@ -209,3 +215,5 @@ await server.start(3080);
 // Server accepts authenticated Anthropic requests at http://127.0.0.1:3080.
 // Send proxyAuthToken as Authorization: Bearer <token> or x-api-key: <token>.
 ```
+
+The server always binds to `127.0.0.1`. Browser CORS and LAN listening are intentionally unsupported. `GET /health` is available without authentication on loopback; `POST /v1/messages` requires the configured proxy token.
