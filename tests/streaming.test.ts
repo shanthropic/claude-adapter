@@ -1,6 +1,4 @@
 // Tests for streaming converter functions
-import { EventEmitter } from 'events';
-
 // Mock tokenUsage to prevent tests from writing to real files
 jest.mock('../src/utils/tokenUsage', () => ({
   recordUsage: jest.fn(),
@@ -54,30 +52,26 @@ async function* createMockStream(chunks: any[]): AsyncGenerator<any> {
 }
 
 // Import after mocks are set up
-import {
-  streamOpenAIToAnthropic,
-  generateUniqueToolId,
-  usedToolIds,
-} from '../src/converters/streaming';
+import { BoundedToolIdRegistry, streamOpenAIToAnthropic } from '../src/converters/streaming';
+
+describe('BoundedToolIdRegistry', () => {
+  it('should prune oldest IDs for every insertion path', () => {
+    const registry = new BoundedToolIdRegistry(3, 2);
+
+    expect(registry.claim('provider-1')).toBe(true);
+    expect(registry.claim('provider-2')).toBe(true);
+    expect(registry.claim('generated-1')).toBe(true);
+    expect(registry.claim('provider-3')).toBe(true);
+
+    expect(registry.size).toBe(2);
+    expect(registry.has('provider-1')).toBe(false);
+    expect(registry.has('provider-2')).toBe(false);
+    expect(registry.has('generated-1')).toBe(true);
+    expect(registry.claim('provider-3')).toBe(false);
+  });
+});
 
 describe('Streaming Converter', () => {
-  describe('generateUniqueToolId', () => {
-    beforeEach(() => {
-      usedToolIds.clear();
-    });
-
-    it('should generate unique IDs and cleanup old ones when exceeding 10000', () => {
-      // Generate 10001 IDs to trigger cleanup (which happens when size > 10000)
-      for (let i = 0; i < 10001; i++) {
-        generateUniqueToolId();
-      }
-
-      // Initially we add up to 10001, but logic deletes 5000 IDs
-      // So 10001 - 5000 = 5001
-      expect(usedToolIds.size).toBe(5001);
-    });
-  });
-
   describe('streamOpenAIToAnthropic', () => {
     it('should set correct SSE headers', async () => {
       const mockRaw = new MockRawResponse();

@@ -22,6 +22,7 @@
 ---
 
 ## Overview
+
 Unlock the full potential of Claude Code using **Claude Adapter**. It seamlessly connects Anthropic's powerful CLI to DeepSeek, GPT-Codex, Grok, and any OpenAI-compatible provider.
 
 This adapter effectively "tricks" Claude Code into communicating with models it was not natively designed to support, handling all necessary protocol translations, header modifications, and payload restructuring in real-time.
@@ -32,7 +33,7 @@ This adapter effectively "tricks" Claude Code into communicating with models it 
 - 🌊 **Server-Sent Events (SSE) Streaming** — Provides full support for real-time response streaming, ensuring that the interactive feel of Claude Code is preserved even when backend by different models.
 - 🛠️ **Tool Invocation Compatibility** — seamlessly translates tool definitions and function call requests, allowing complex agentic workflows to function correctly across model boundaries.
 - ⚡ **Zero-Configuration Initialization** — Features an interactive CLI setup wizard that automates the generation of configuration files and environment variables.
-- 🔌 **Transparent Proxying** — Operates non-intrusively as a local service, requiring no modifications to the core Claude Code binary or internal logic.
+- 🔌 **Authenticated Local Proxying** — Listens only on `127.0.0.1` and requires a generated proxy token, without modifying the Claude Code binary.
 
 ---
 
@@ -73,6 +74,7 @@ npm install -g claude-adapter
 
 1. **Initialize the Service:**
    Launch the adapter's interactive setup utility:
+
    ```bash
    claude-adapter
    ```
@@ -85,6 +87,8 @@ npm install -g claude-adapter
 
 3. **Operational State:**
    Once configured, the adapter will start a local proxy server. Claude Code is automatically reconfigured to route traffic through this local endpoint.
+
+The adapter generates a private proxy token on first run. Existing installations are migrated automatically and their adapter-managed Claude settings are updated. Restart Claude Code after upgrading so it reads the new token.
 
 ---
 
@@ -112,6 +116,12 @@ The core of the adapter's flexibility lies in its ability to map Claude's expect
 | `sonnet`    | Balanced tasks    | `deepseek-3.2`, `minimax-m2.1` |
 | `haiku`     | Low-latency ops   | `gpt-5-mini`, `gpt-oss-120b`   |
 
+### Local Security
+
+Claude Adapter is intentionally loopback-only: it binds to `127.0.0.1`, does not expose a LAN mode, and does not enable browser CORS. `/v1/messages` accepts either `Authorization: Bearer <proxyAuthToken>` or `x-api-key: <proxyAuthToken>`. The CLI creates and manages this token automatically.
+
+On POSIX systems, adapter directories and credential-bearing files are restricted to the current user. Windows installations rely on the current user's profile ACLs; operating-system keychain storage is not currently used. Complete upstream error response bodies are not written to local logs.
+
 ---
 
 ## API Reference
@@ -121,16 +131,17 @@ The core of the adapter's flexibility lies in its ability to map Claude's expect
 For users wishing to embed the adapter within larger Node.js applications, the package exports its core server factory:
 
 ```typescript
-import { createServer, AdapterConfig } from 'claude-adapter';
+import { createServer, ActiveAdapterConfig } from 'claude-adapter';
 
-const config: AdapterConfig = {
+const config: ActiveAdapterConfig = {
   baseUrl: 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY!,
+  proxyAuthToken: process.env.CLAUDE_ADAPTER_AUTH_TOKEN!,
   models: {
     opus: 'gpt-5.2-codex-max',
     sonnet: 'gpt-5.2-codex',
-    haiku: 'gpt-5-mini'
-  }
+    haiku: 'gpt-5-mini',
+  },
 };
 
 // Instantiate the proxy server
@@ -139,20 +150,17 @@ const server = createServer(config);
 // Start listening on a specific port
 await server.start(3080);
 
-console.log('Proxy running on http://localhost:3080');
+console.log('Proxy running on http://127.0.0.1:3080');
 ```
 
-> **Note**: While the adapter exposes this programmatic interface, its primary design intent is to function as a standalone CLI tool for Claude Code users.
+> **Note**: Programmatic callers must supply a non-empty `proxyAuthToken` and send it on every `/v1/messages` request. The standalone CLI generates and persists this value automatically.
 
 ### Transformation Utilities
 
 The underlying conversion logic is also exposed as standalone functions for custom implementations:
 
 ```typescript
-import { 
-  convertRequestToOpenAI,
-  convertResponseToAnthropic 
-} from 'claude-adapter';
+import { convertRequestToOpenAI, convertResponseToAnthropic } from 'claude-adapter';
 
 // Transform an incoming Anthropic request payload
 const openaiRequest = convertRequestToOpenAI(anthropicRequest, 'target-model-name');
@@ -169,15 +177,15 @@ For detailed type definitions and function signatures, please consult the [API D
 
 | Feature Capability    | Support Status | Implementation Notes       |
 | --------------------- | :------------: | -------------------------- |
-| Text Generation       |       ✅        | Full fidelity              |
-| System Prompts        |       ✅        | Mapped to 'system' role    |
-| Real-time Streaming   |       ✅        | SSE event translation      |
-| Tool/Function Calling |       ✅        | Bidirectional mapping      |
-| Context Preservation  |       ✅        | Multi-turn history support |
-| Token Limits          |       ✅        | Parameter pass-through     |
-| Sampling (Temp/Top P) |       ✅        | Parameter pass-through     |
-| Stop Sequences        |       ✅        | Mapped to API equivalent   |
-| Multimodal (Vision)   |       🔜        | Implementation roadmap     |
+| Text Generation       |       ✅       | Full fidelity              |
+| System Prompts        |       ✅       | Mapped to 'system' role    |
+| Real-time Streaming   |       ✅       | SSE event translation      |
+| Tool/Function Calling |       ✅       | Bidirectional mapping      |
+| Context Preservation  |       ✅       | Multi-turn history support |
+| Token Limits          |       ✅       | Parameter pass-through     |
+| Sampling (Temp/Top P) |       ✅       | Parameter pass-through     |
+| Stop Sequences        |       ✅       | Mapped to API equivalent   |
+| Multimodal (Vision)   |       🔜       | Implementation roadmap     |
 
 ---
 
@@ -189,43 +197,51 @@ For detailed type definitions and function signatures, please consult the [API D
 <summary><strong>EADDRINUSE: Port collision</strong></summary>
 
 If the default port `3080` is occupied by another process, launch the adapter on an alternative port:
+
 ```bash
 claude-adapter --port 3000
 ```
+
 </details>
 
 <details>
 <summary><strong>Authentication Failures</strong></summary>
 
 If you encounter 401 errors, your API key may be invalid or expired. Rerun the configuration wizard:
+
 ```bash
 claude-adapter --reconfigure
 ```
+
 </details>
 
 <details>
 <summary><strong>Connection Refused</strong></summary>
 
-Ensure the proxy server is running in a terminal window. Check your `~/.claude/settings.json` to verify the `ANTHROPIC_BASE_URL` is pointing to the correct local address (e.g., `http://localhost:3080`).
+Ensure the proxy server is running in a terminal window. Check your `~/.claude/settings.json` to verify the `ANTHROPIC_BASE_URL` is pointing to the correct local address (e.g., `http://127.0.0.1:3080`).
+
 </details>
 
 <details>
 <summary><strong>Manual Configuration Mode</strong></summary>
 
 To run the adapter without modifying Claude Code's settings, use `--no-claude-settings`:
+
 ```bash
 claude-adapter --no-claude-settings
 ```
 
-Then manually set environment variables in `~/.claude/settings.json`:
+The token is intentionally not printed. Copy `proxyAuthToken` from `~/.claude-adapter/config.json`, then manually set the matching values in `~/.claude/settings.json`:
+
 ```json
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "http://localhost:3080",
-    "ANTHROPIC_AUTH_TOKEN": "default"
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:3080",
+    "ANTHROPIC_AUTH_TOKEN": "<proxyAuthToken from config.json>"
   }
 }
 ```
+
 </details>
 
 ---

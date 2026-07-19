@@ -3,9 +3,11 @@ export * from './types';
 export * from './converters';
 export { createServer, findAvailablePort } from './server';
 export {
-    loadConfig,
-    saveConfig,
-    configExists,
-    updateClaudeJson,
-    updateClaudeSettings
+  loadConfig,
+  saveConfig,
+  ensureProxyAuthToken,
+  preserveProxyAuthToken,
+  configExists,
+  updateClaudeJson,
+  updateClaudeSettings,
 } from './utils/config';

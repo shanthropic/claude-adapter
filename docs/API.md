@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API documentation for **Claude Adapter** — *Adapt any model for Claude Code*.
+Complete API documentation for **Claude Adapter** — _Adapt any model for Claude Code_.
 
 ## Endpoints
 
@@ -9,11 +9,17 @@ Complete API documentation for **Claude Adapter** — *Adapt any model for Claud
 The main API endpoint that accepts Anthropic Messages API requests and proxies them to an OpenAI-compatible backend.
 
 **Request Headers:**
+
 ```
 Content-Type: application/json
+Authorization: Bearer <proxyAuthToken>
 ```
 
+`x-api-key: <proxyAuthToken>` is also accepted. Authentication is required for
+`/v1/messages`; `/health` remains unauthenticated on loopback.
+
 **Request Body:**
+
 ```typescript
 {
   model: string;           // Required: Model name (passed through directly)
@@ -30,6 +36,7 @@ Content-Type: application/json
 ```
 
 **Message Format:**
+
 ```typescript
 {
   role: 'user' | 'assistant';
@@ -38,6 +45,7 @@ Content-Type: application/json
 ```
 
 **Response (Non-streaming):**
+
 ```typescript
 {
   id: string;
@@ -56,6 +64,7 @@ Content-Type: application/json
 
 **Response (Streaming):**
 Server-Sent Events (SSE) with the following event types:
+
 - `message_start` - Initial message metadata
 - `content_block_start` - Start of a content block
 - `content_block_delta` - Content update
@@ -70,6 +79,7 @@ Server-Sent Events (SSE) with the following event types:
 Health check endpoint.
 
 **Response:**
+
 ```json
 {
   "status": "ok",
@@ -92,6 +102,7 @@ const openaiRequest = convertRequestToOpenAI(anthropicRequest, 'gpt-4');
 ```
 
 **Parameters:**
+
 - `anthropicRequest: AnthropicMessageRequest` - The incoming request
 - `targetModel: string` - The OpenAI model to use
 
@@ -110,6 +121,7 @@ const anthropicResponse = convertResponseToAnthropic(openaiResponse, 'claude-4-o
 ```
 
 **Parameters:**
+
 - `openaiResponse: OpenAIChatResponse` - The OpenAI response
 - `originalModelRequested: string` - Model name to include in response
 
@@ -143,14 +155,14 @@ All errors follow Anthropic's error format:
 ```
 
 **Error Types:**
-| Status Code | Error Type              |
+| Status Code | Error Type |
 | ----------- | ----------------------- |
-| 400         | `invalid_request_error` |
-| 401         | `authentication_error`  |
-| 403         | `permission_error`      |
-| 404         | `not_found_error`       |
-| 429         | `rate_limit_error`      |
-| 500         | `api_error`             |
+| 400 | `invalid_request_error` |
+| 401 | `authentication_error` |
+| 403 | `permission_error` |
+| 404 | `not_found_error` |
+| 429 | `rate_limit_error` |
+| 500 | `api_error` |
 
 ---
 
@@ -158,13 +170,18 @@ All errors follow Anthropic's error format:
 
 ```typescript
 interface AdapterConfig {
-  baseUrl: string;    // OpenAI-compatible API base URL
-  apiKey: string;     // API key for authentication
+  baseUrl: string; // OpenAI-compatible API base URL
+  apiKey: string; // API key for authentication
+  proxyAuthToken?: string; // Added automatically when migrating stored CLI config
   models: {
-    opus: string;     // Model for Claude Opus requests
-    sonnet: string;   // Model for Claude Sonnet requests
-    haiku: string;    // Model for Claude Haiku requests
+    opus: string; // Model for Claude Opus requests
+    sonnet: string; // Model for Claude Sonnet requests
+    haiku: string; // Model for Claude Haiku requests
   };
+}
+
+interface ActiveAdapterConfig extends AdapterConfig {
+  proxyAuthToken: string; // Required before starting the proxy server
 }
 ```
 
@@ -173,11 +190,12 @@ interface AdapterConfig {
 ## Example Usage
 
 ```typescript
-import { createServer } from 'claude-adapter';
+import { createServer, type ActiveAdapterConfig } from 'claude-adapter';
 
-const config = {
+const config: ActiveAdapterConfig = {
   baseUrl: 'https://api.openai.com/v1',
-  apiKey: process.env.OPENAI_API_KEY,
+  apiKey: process.env.OPENAI_API_KEY!,
+  proxyAuthToken: process.env.CLAUDE_ADAPTER_AUTH_TOKEN!,
   models: {
     opus: 'gpt-4-turbo',
     sonnet: 'gpt-4',
@@ -188,5 +206,6 @@ const config = {
 const server = createServer(config);
 await server.start(3080);
 
-// Server now accepts Anthropic API requests at http://localhost:3080
+// Server accepts authenticated Anthropic requests at http://127.0.0.1:3080.
+// Send proxyAuthToken as Authorization: Bearer <token> or x-api-key: <token>.
 ```

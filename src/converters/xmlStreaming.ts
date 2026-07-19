@@ -69,8 +69,14 @@ export async function streamXmlOpenAIToAnthropic(
         flushRemainingContent(state, raw);
         finishStream(state, raw);
     } catch (error) {
-        sendErrorEvent(error as Error, state, raw);
+        sendErrorEvent(normalizeStreamingError(error), state, raw);
     }
+}
+
+function normalizeStreamingError(error: unknown): Error {
+    return error instanceof Error
+        ? error
+        : new Error(typeof error === 'string' ? error : 'Unknown streaming failure');
 }
 
 function processChunk(
