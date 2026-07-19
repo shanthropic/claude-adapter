@@ -6,18 +6,23 @@ The format follows **Keep a Changelog** and this project adheres to **Semantic V
 
 ---
 
-## [2.2.1] — 2026-07-18
+## [2.2.1] — 2026-07-19
 
 ### Security
 
 - Bound the proxy exclusively to `127.0.0.1`, removed wildcard CORS, and added generated bearer/API-key authentication for `/v1/messages`.
-- Added automatic migration from the public `default` token and restricted adapter-owned files to the current user on POSIX systems.
+- Added automatic migration from the public `default` token, atomic private JSON writes, and startup permission repair for adapter-owned files on POSIX systems.
 - Redacted complete upstream error response bodies from local error logs.
 
 ### Fixed
 
-- Bounded provider-supplied streaming tool IDs, removed request-ID whitespace, normalized invalid upstream statuses, and handled malformed non-stream responses.
-- Integrated Fastify's manual streaming lifecycle and cleared graceful-shutdown timers after successful close.
+- Bounded generated and provider-supplied streaming tool IDs, removed request-ID whitespace, normalized invalid upstream statuses, and returned controlled `502` errors for malformed non-stream responses.
+- Returned zero-valued usage when an otherwise valid upstream response omits usage data, without recording fabricated local usage.
+- Integrated Fastify's manual streaming lifecycle only after the upstream stream is created and cleared graceful-shutdown timers after successful close.
+
+### Documentation
+
+- Documented loopback-only operation, proxy-token migration, manual `--no-claude-settings` setup, Windows storage behavior, and upstream error-log redaction.
 
 ---
 

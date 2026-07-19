@@ -75,7 +75,7 @@ claude-adapter/
 │   ├── index.ts            # Library exports
 │   ├── types/              # TypeScript type definitions
 │   ├── converters/         # Request/response converters
-│   ├── server/             # Express proxy server
+│   ├── server/             # Fastify proxy server
 │   └── utils/              # Utility functions
 ├── tests/                  # Test files
 └── package.json
