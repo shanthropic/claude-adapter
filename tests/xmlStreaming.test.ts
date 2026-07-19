@@ -217,5 +217,34 @@ describe('XML Streaming Converter', () => {
             expect(errorEvent!.data.error.message).toBe('Connection lost');
             expect(mockRaw.ended).toBe(true);
         });
+
+        it('should capture upstream model and usage metadata', async () => {
+            const mockRaw = new MockRawResponse();
+            const mockReply = { raw: mockRaw } as any;
+            const recordUsage = require('../src/utils/tokenUsage').recordUsage;
+            const stream = createMockStream([
+                {
+                    model: 'provider-model',
+                    choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }],
+                    usage: {
+                        prompt_tokens: 12,
+                        completion_tokens: 4,
+                        prompt_tokens_details: { cached_tokens: 7 },
+                    },
+                },
+            ]);
+
+            await streamXmlOpenAIToAnthropic(stream as any, mockReply, 'claude-model', 'provider');
+
+            expect(recordUsage).toHaveBeenLastCalledWith({
+                provider: 'provider',
+                modelName: 'claude-model',
+                model: 'provider-model',
+                inputTokens: 12,
+                outputTokens: 4,
+                cachedInputTokens: 7,
+                streaming: true
+            });
+        });
     });
 });

@@ -143,6 +143,30 @@ describe('File Storage Utilities', () => {
 
       expect(statSync(testFile).mode & 0o777).toBe(0o600);
     });
+
+    it('should create an unprotected missing parent when explicitly requested', () => {
+      const testFile = join(TEST_DIR, 'public-parent', 'settings.json');
+
+      writePrivateJsonFile(testFile, { ok: true }, false);
+
+      expect(JSON.parse(readFileSync(testFile, 'utf-8'))).toEqual({ ok: true });
+    });
+
+    it('should close and remove its private temporary file after a write failure', () => {
+      const testFile = join(TEST_DIR, 'failed-write.json');
+      const unserializable = {
+        toJSON(): never {
+          throw new Error('serialization failed');
+        },
+      };
+
+      expect(() => writePrivateJsonFile(testFile, unserializable)).toThrow('serialization failed');
+
+      expect(readdirSync(TEST_DIR).filter((name) => name.startsWith('failed-write.json.'))).toEqual(
+        []
+      );
+      expect(existsSync(testFile)).toBe(false);
+    });
   });
 
   describe('repairPrivateStoragePermissions', () => {

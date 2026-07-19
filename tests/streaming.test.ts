@@ -376,6 +376,24 @@ describe('Streaming Converter', () => {
       expect(mockRaw.ended).toBe(true);
     });
 
+    it.each([
+      ['provider stream failed', 'provider stream failed'],
+      [{ reason: 'provider stream failed' }, 'Unknown streaming failure'],
+    ])('should normalize non-Error stream failures', async (failure, expectedMessage) => {
+      const mockRaw = new MockRawResponse();
+      const mockReply = { raw: mockRaw } as any;
+
+      async function* errorStream(): AsyncGenerator<any> {
+        yield { choices: [{ delta: { content: 'Start' }, finish_reason: null }] };
+        throw failure;
+      }
+
+      await streamOpenAIToAnthropic(errorStream() as any, mockReply, 'claude-4-opus');
+
+      const errorEvent = mockRaw.getEvents().find((event) => event.data.type === 'error');
+      expect(errorEvent?.data.error.message).toBe(expectedMessage);
+    });
+
     it('should handle empty stream with only stop signal', async () => {
       const mockRaw = new MockRawResponse();
       const mockReply = { raw: mockRaw } as any;

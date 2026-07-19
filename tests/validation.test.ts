@@ -220,6 +220,18 @@ describe('Request Validation', () => {
             expect(result.errors.some(e => e.field === 'top_p')).toBe(true);
         });
 
+        it.each(['high', 1.5])('should reject invalid top_p value %p', (topP) => {
+            const result = validateAnthropicRequest({
+                model: 'claude-4-opus',
+                max_tokens: 1024,
+                top_p: topP,
+                messages: [{ role: 'user', content: 'Hello' }]
+            });
+
+            expect(result.valid).toBe(false);
+            expect(result.errors.some(e => e.field === 'top_p')).toBe(true);
+        });
+
         it('should validate stream must be boolean', () => {
             const invalidRequest = {
                 model: 'claude-4-opus',
