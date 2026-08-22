@@ -2,6 +2,8 @@
 
 export interface AdapterConfig {
   baseUrl: string;
+  // May be empty ("") for gateways that serve anonymous/free-tier models and
+  // reject placeholder credentials; no Authorization header is sent upstream.
   apiKey: string;
   models: ModelConfig;
   toolFormat?: 'native' | 'xml'; // Default: 'native'

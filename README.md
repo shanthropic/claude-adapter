@@ -11,10 +11,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/node/v/claude-adapter.svg)](https://nodejs.org)
 
-[Getting Started](#getting-started) •
-[Installation](#installation) •
-[Configuration](#configuration) •
-[API Reference](#api-reference) •
+[Getting Started](#getting-started) â€¢
+[Installation](#installation) â€¢
+[Configuration](#configuration) â€¢
+[API Reference](#api-reference) â€¢
 [Contributing](#contributing)
 
 </div>
@@ -29,11 +29,11 @@ This adapter effectively "tricks" Claude Code into communicating with models it 
 
 ### Key Features
 
-- 🔄 **Protocol Translation Layer** — Implements a robust bi-directional conversion engine that maps Anthropic's message format to OpenAI's chat completion schema on the fly.
-- 🌊 **Server-Sent Events (SSE) Streaming** — Provides full support for real-time response streaming, preserving the interactive feel of Claude Code even when backed by different models.
-- 🛠️ **Tool Invocation Compatibility** — seamlessly translates tool definitions and function call requests, allowing complex agentic workflows to function correctly across model boundaries.
-- ⚡ **Zero-Configuration Initialization** — Features an interactive CLI setup wizard that automates the generation of configuration files and environment variables.
-- 🔌 **Authenticated Local Proxying** — Listens only on `127.0.0.1` and requires a generated proxy token, without modifying the Claude Code binary.
+- ðŸ”„ **Protocol Translation Layer** â€” Implements a robust bi-directional conversion engine that maps Anthropic's message format to OpenAI's chat completion schema on the fly.
+- ðŸŒŠ **Server-Sent Events (SSE) Streaming** â€” Provides full support for real-time response streaming, preserving the interactive feel of Claude Code even when backed by different models.
+- ðŸ› ï¸ **Tool Invocation Compatibility** â€” seamlessly translates tool definitions and function call requests, allowing complex agentic workflows to function correctly across model boundaries.
+- âš¡ **Zero-Configuration Initialization** â€” Features an interactive CLI setup wizard that automates the generation of configuration files and environment variables.
+- ðŸ”Œ **Authenticated Local Proxying** â€” Listens only on `127.0.0.1` and requires a generated proxy token, without modifying the Claude Code binary.
 
 ---
 
@@ -42,11 +42,11 @@ This adapter effectively "tricks" Claude Code into communicating with models it 
 The adapter operates as a local HTTP server that mimics the Anthropic API structure while forwarding requests to an upstream OpenAI-compatible target.
 
 ```
-┌─────────────┐      ┌─────────────────┐      ┌─────────────────┐
-│              ────▶                   ────▶                   │
-│ Claude Code │      │  Claude Adapter │      │ OpenAI Endpoint │
-│               ◀────                   ◀────                  │
-└─────────────┘      └─────────────────┘      └─────────────────┘
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚              â”€â”€â”€â”€â–¶                   â”€â”€â”€â”€â–¶                   â”‚
+â”‚ Claude Code â”‚      â”‚  Claude Adapter â”‚      â”‚ OpenAI Endpoint â”‚
+â”‚               â—€â”€â”€â”€â”€                   â—€â”€â”€â”€â”€                  â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
    Anthropic              Converts                  OpenAI
     Format                Formats                   Format
 ```
@@ -103,8 +103,8 @@ The CLI accepts several flags to customize runtime behavior:
 | `-p, --port <port>`    | Specifies the port for the local proxy server | `3080`  |
 | `-r, --reconfigure`    | Forces the specific reconfiguration workflow  | `false` |
 | `--no-claude-settings` | Skip updating Claude Code settings files      | `false` |
-| `-V, --version`        | Output the current version information        | —       |
-| `-h, --help`           | Display available commands and options        | —       |
+| `-V, --version`        | Output the current version information        | â€”       |
+| `-h, --help`           | Display available commands and options        | â€”       |
 
 ### Model Mapping Configuration
 
@@ -115,6 +115,24 @@ The core of the adapter's flexibility lies in its ability to map Claude's expect
 | `opus`      | Complex reasoning | `gpt-5.2-codex`, `glm-4.7`     |
 | `sonnet`    | Balanced tasks    | `deepseek-3.2`, `minimax-m2.1` |
 | `haiku`     | Low-latency ops   | `gpt-5-mini`, `gpt-oss-120b`   |
+
+### Keyless / Anonymous Upstreams
+
+Some gateways serve free-tier models anonymously and reject placeholder credentials with 401. Leave `apiKey` empty (`""`) to run in keyless mode: no `Authorization` header is sent upstream, while tier model mapping and proxy security stay fully active.
+
+```json
+{
+  "baseUrl": "https://your-gateway.example/v1",
+  "apiKey": "",
+  "models": {
+    "opus": "free-model-large",
+    "sonnet": "free-model-balanced",
+    "haiku": "free-model-fast"
+  }
+}
+```
+
+Incoming Claude Code model names (including dated releases and background-task ids such as `claude-3-5-haiku-*`) are resolved to the configured tiers before dispatch, so raw ids never leak upstream.
 
 ### Local Security
 
@@ -177,15 +195,15 @@ For detailed type definitions and function signatures, please consult the [API D
 
 | Feature Capability    | Support Status | Implementation Notes       |
 | --------------------- | :------------: | -------------------------- |
-| Text Generation       |       ✅       | Full fidelity              |
-| System Prompts        |       ✅       | Mapped to 'system' role    |
-| Real-time Streaming   |       ✅       | SSE event translation      |
-| Tool/Function Calling |       ✅       | Bidirectional mapping      |
-| Context Preservation  |       ✅       | Multi-turn history support |
-| Token Limits          |       ✅       | Parameter pass-through     |
-| Sampling (Temp/Top P) |       ✅       | Parameter pass-through     |
-| Stop Sequences        |       ✅       | Mapped to API equivalent   |
-| Multimodal (Vision)   |       🔜       | Implementation roadmap     |
+| Text Generation       |       âœ…       | Full fidelity              |
+| System Prompts        |       âœ…       | Mapped to 'system' role    |
+| Real-time Streaming   |       âœ…       | SSE event translation      |
+| Tool/Function Calling |       âœ…       | Bidirectional mapping      |
+| Context Preservation  |       âœ…       | Multi-turn history support |
+| Token Limits          |       âœ…       | Parameter pass-through     |
+| Sampling (Temp/Top P) |       âœ…       | Parameter pass-through     |
+| Stop Sequences        |       âœ…       | Mapped to API equivalent   |
+| Multimodal (Vision)   |       ðŸ”œ       | Implementation roadmap     |
 
 ---
 
@@ -282,10 +300,10 @@ This project is licensed under the **MIT License**. For full terms and condition
 
 <div align="center">
 
-**[Report Bug](https://github.com/shantoislamdev/claude-adapter/issues)** •
-**[Request Feature](https://github.com/shantoislamdev/claude-adapter/issues)** •
+**[Report Bug](https://github.com/shantoislamdev/claude-adapter/issues)** â€¢
+**[Request Feature](https://github.com/shantoislamdev/claude-adapter/issues)** â€¢
 **[Documentation](./docs/)**
 
-Made with ❤️ by [Shanto Islam](https://shantoislamdev.web.app/)
+Made with â¤ï¸ by [Shanto Islam](https://shantoislamdev.web.app/)
 
 </div>

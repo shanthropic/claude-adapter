@@ -5,7 +5,7 @@ import { AnthropicMessageRequest } from '../types/anthropic';
 import { ActiveAdapterConfig } from '../types/config';
 import { timingSafeEqual } from 'crypto';
 import { convertRequestToOpenAI } from '../converters/request';
-import { isAzureOpenAIEndpoint } from '../utils/provider';
+import { createUpstreamClient, isAzureOpenAIEndpoint, resolveUpstreamModel } from '../utils/provider';
 import { convertResponseToAnthropic, createErrorResponse } from '../converters/response';
 import { streamOpenAIToAnthropic } from '../converters/streaming';
 import { streamXmlOpenAIToAnthropic } from '../converters/xmlStreaming';
@@ -48,10 +48,7 @@ function isAuthenticated(request: FastifyRequest, expectedToken: string): boolea
  */
 export function createMessagesHandler(config: ActiveAdapterConfig) {
   const isAzure = isAzureOpenAIEndpoint(config.baseUrl);
-  const openai = new OpenAI({
-    baseURL: config.baseUrl,
-    apiKey: config.apiKey,
-  });
+  const openai = createUpstreamClient(config);
 
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const requestId = generateRequestId();
@@ -81,7 +78,10 @@ export function createMessagesHandler(config: ActiveAdapterConfig) {
       }
 
       const anthropicRequest = request.body as AnthropicMessageRequest;
-      const targetModel = anthropicRequest.model;
+      // Claude Code emits raw tier ids (dated sonnets, haiku background
+      // models, opus releases) depending on the caller; resolve them to the
+      // configured upstream mappings instead of passing names through.
+      const targetModel = resolveUpstreamModel(anthropicRequest.model, config.models);
       const isStreaming = anthropicRequest.stream ?? false;
 
       log.info(`→ ${targetModel} [sent]`);
