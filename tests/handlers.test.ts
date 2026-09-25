@@ -33,16 +33,24 @@ jest.mock('../src/converters/request', () => ({
 }));
 
 jest.mock('../src/converters/response', () => ({
-  convertResponseToAnthropic: jest.fn().mockReturnValue({
-    id: 'msg_123',
-    type: 'message',
-    role: 'assistant',
-    content: [{ type: 'text', text: 'Hello' }],
-    model: 'claude-3-opus-20240229',
-    stop_reason: 'end_turn',
-    stop_sequence: null,
-    usage: { input_tokens: 10, output_tokens: 5 },
+  convertResponseToAnthropic: jest.fn((response: any) => {
+    if (!response?.choices?.[0]?.message) {
+      throw Object.assign(new Error('Upstream response did not include a completion choice'), {
+        status: 502,
+      });
+    }
+    return {
+      id: 'msg_123',
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+      model: 'claude-3-opus-20240229',
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 10, output_tokens: 5 },
+    };
   }),
+  UpstreamResponseError: jest.requireActual('../src/converters/response').UpstreamResponseError,
   createErrorResponse: jest.requireActual('../src/converters/response').createErrorResponse,
 }));
 
@@ -340,6 +348,55 @@ describe('Error Response Handling', () => {
         })
       );
       expect(mockReply.send).toHaveBeenCalled();
+    });
+
+    it('should parse XML tool calls in non-streaming mode', async () => {
+      const handler = handlersModule.createMessagesHandler({
+        ...config,
+        toolFormat: 'xml' as const,
+      });
+      mockCreateChatCompletion.mockResolvedValue({
+        id: 'chatcmpl-xml',
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: 'Before. <tool_code name="read">{"path":"a"}</tool_code> After.' },
+          },
+        ],
+        model: 'gpt-4',
+      });
+
+      await handler(
+        {
+          body: { ...mockRequestBase, stream: false, tools: [{ name: 'read', input_schema: {} }] },
+          headers: { authorization: 'Bearer test-proxy-token' },
+        },
+        mockReply
+      );
+
+      const response = mockReply.send.mock.calls[0][0];
+      expect(response.content.map((block: any) => block.type)).toEqual([
+        'text',
+        'tool_use',
+        'text',
+      ]);
+      expect(response.content[1]).toMatchObject({ name: 'read', input: { path: 'a' } });
+      expect(response.stop_reason).toBe('tool_use');
+    });
+
+    it('should return 502 for an upstream response with no choices', async () => {
+      const handler = handlersModule.createMessagesHandler(config);
+      mockCreateChatCompletion.mockResolvedValue({ id: 'chatcmpl-empty', choices: [] });
+
+      await handler(
+        {
+          body: { ...mockRequestBase, stream: false },
+          headers: { authorization: 'Bearer test-proxy-token' },
+        },
+        mockReply
+      );
+
+      expect(mockReply.code).toHaveBeenCalledWith(502);
     });
 
     it('should handle streaming request', async () => {

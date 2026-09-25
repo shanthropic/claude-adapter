@@ -181,6 +181,56 @@ describe('XML Streaming Converter', () => {
             expect(jsonDeltas.length).toBeGreaterThan(0);
         });
 
+        it('should not emit tool calls inside an unfinished think block', async () => {
+            const mockRaw = new MockRawResponse();
+            const mockReply = { raw: mockRaw } as any;
+            const stream = createMockStream([
+                { choices: [{ delta: { content: 'Before<think>reasoning ' }, finish_reason: null }] },
+                { choices: [{ delta: { content: '<tool_code name="hidden">{"x":1}</tool_code>' }, finish_reason: null }] },
+            ]);
+            await streamXmlOpenAIToAnthropic(stream as any, mockReply, 'test-model');
+            const events = mockRaw.getEvents();
+            expect(events.filter(e => e.data.content_block?.type === 'tool_use')).toHaveLength(0);
+            expect(events.filter(e => e.data.delta?.type === 'text_delta').map(e => e.data.delta.text)).toEqual(['Before']);
+        });
+
+        it('should consume whitespace closing tags once and preserve following text', async () => {
+            const mockRaw = new MockRawResponse();
+            const mockReply = { raw: mockRaw } as any;
+            const stream = createMockStream([
+                { choices: [{ delta: { content: '<tool_code name="lookup">{"id":7}</ tool_code > after' }, finish_reason: null }] },
+            ]);
+            await streamXmlOpenAIToAnthropic(stream as any, mockReply, 'test-model');
+            const events = mockRaw.getEvents();
+            expect(events.filter(e => e.data.content_block?.type === 'tool_use')).toHaveLength(1);
+            expect(events.filter(e => e.data.delta?.type === 'text_delta').map(e => e.data.delta.text)).toEqual(['after']);
+        });
+
+        it('should map upstream length finish reason to max_tokens', async () => {
+            const mockRaw = new MockRawResponse();
+            const mockReply = { raw: mockRaw } as any;
+            const stream = createMockStream([
+                { choices: [{ delta: { content: 'Truncated' }, finish_reason: null }] },
+                { choices: [{ delta: {}, finish_reason: 'length' }] },
+            ]);
+            await streamXmlOpenAIToAnthropic(stream as any, mockReply, 'test-model');
+            const delta = mockRaw.getEvents().find(e => e.data.type === 'message_delta');
+            expect(delta?.data.delta.stop_reason).toBe('max_tokens');
+        });
+
+        it('should accept a final usage chunk with no choices', async () => {
+            const mockRaw = new MockRawResponse();
+            const mockReply = { raw: mockRaw } as any;
+            const recordUsage = require('../src/utils/tokenUsage').recordUsage;
+            const stream = createMockStream([
+                { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] },
+                { choices: [], usage: { prompt_tokens: 11, completion_tokens: 3 } },
+            ]);
+            await streamXmlOpenAIToAnthropic(stream as any, mockReply, 'test-model', 'provider');
+            expect(recordUsage).toHaveBeenLastCalledWith(expect.objectContaining({ inputTokens: 11, outputTokens: 3 }));
+            expect(mockRaw.ended).toBe(true);
+        });
+
         it('should send message_stop at end', async () => {
             const mockRaw = new MockRawResponse();
             const mockReply = { raw: mockRaw } as any;

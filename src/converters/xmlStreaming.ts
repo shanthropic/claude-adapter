@@ -17,13 +17,13 @@ interface BufferedState {
     inputTokens: number;
     outputTokens: number;
     cachedInputTokens: number;
+    finishReason: string | null;
     hasStarted: boolean;
     buffer: string;  // Accumulates all text
     toolCallsEmitted: number;  // Count of tool calls emitted
 }
 
 // Regex patterns
-const THINK_BLOCK_PATTERN = /<think>[\s\S]*?<\/think>/g;
 const TOOL_CODE_PATTERN = /<tool_code\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/\s*tool_code\s*>/i;
 const NESTED_TOOL_PATTERN = /<tool\s+name="[^"]*">\s*/g;
 const CLOSE_TOOL_PATTERN = /<\/tool>\s*/g;
@@ -47,6 +47,7 @@ export async function streamXmlOpenAIToAnthropic(
         inputTokens: 0,
         outputTokens: 0,
         cachedInputTokens: 0,
+        finishReason: null,
         hasStarted: false,
         buffer: '',
         toolCallsEmitted: 0,
@@ -96,8 +97,11 @@ function processChunk(
         state.responseModel = chunk.model;
     }
 
-    const choice = chunk.choices[0];
+    const choice = chunk.choices?.[0];
     if (!choice) return;
+    if (choice.finish_reason) {
+        state.finishReason = choice.finish_reason;
+    }
 
     // Send message_start on first chunk
     if (!state.hasStarted) {
@@ -118,8 +122,9 @@ function processChunk(
 function processBuffer(state: BufferedState, raw: any): void {
     // Keep processing until no more complete tool calls are found
     while (true) {
-        // Remove <think> blocks from consideration
-        const cleanBuffer = state.buffer.replace(THINK_BLOCK_PATTERN, '');
+        // Hide thinking content even while the block is still open. Preserve the
+        // mapping so a visible match can be consumed from the original buffer.
+        const { text: cleanBuffer, sourceIndexes } = removeThinkContent(state.buffer);
 
         // Check for complete tool call
         const toolMatch = cleanBuffer.match(TOOL_CODE_PATTERN);
@@ -147,14 +152,15 @@ function processBuffer(state: BufferedState, raw: any): void {
 
         // Update buffer: remove everything up to and including the tool call
         // We need to find the position in the ORIGINAL buffer (with think blocks)
-        const originalMatchEnd = state.buffer.indexOf('</tool_code>') + '</tool_code>'.length;
+        const lastMatchedCharacter = matchStart + fullMatch.length - 1;
+        const originalMatchEnd = sourceIndexes[lastMatchedCharacter] + 1;
         state.buffer = state.buffer.substring(originalMatchEnd);
     }
 }
 
 function flushRemainingContent(state: BufferedState, raw: any): void {
     // Clean remaining buffer
-    const cleanBuffer = state.buffer.replace(THINK_BLOCK_PATTERN, '').trim();
+    const cleanBuffer = removeThinkContent(state.buffer).text.trim();
 
     // Get any remaining text
     const remainingText = cleanBuffer.trim();
@@ -162,6 +168,31 @@ function flushRemainingContent(state: BufferedState, raw: any): void {
     if (remainingText.length > 0) {
         emitTextBlock(remainingText, state, raw);
     }
+}
+
+function removeThinkContent(source: string): { text: string; sourceIndexes: number[] } {
+    let text = '';
+    const sourceIndexes: number[] = [];
+    let inThink = false;
+    let index = 0;
+
+    while (index < source.length) {
+        if (!inThink && source.startsWith('<think>', index)) {
+            inThink = true;
+            index += '<think>'.length;
+        } else if (inThink && source.startsWith('</think>', index)) {
+            inThink = false;
+            index += '</think>'.length;
+        } else if (!inThink) {
+            text += source[index];
+            sourceIndexes.push(index);
+            index++;
+        } else {
+            index++;
+        }
+    }
+
+    return { text, sourceIndexes };
 }
 
 function cleanToolArgs(args: string): string {
@@ -267,7 +298,11 @@ function sendMessageStart(state: BufferedState, raw: any): void {
 
 function finishStream(state: BufferedState, raw: any): void {
     // Determine stop reason
-    const stopReason = state.toolCallsEmitted > 0 ? 'tool_use' : 'end_turn';
+    const stopReason = state.toolCallsEmitted > 0
+        ? 'tool_use'
+        : state.finishReason === 'length'
+            ? 'max_tokens'
+            : 'end_turn';
 
     // Record token usage
     recordUsage({

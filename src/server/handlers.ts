@@ -7,6 +7,7 @@ import { timingSafeEqual } from 'crypto';
 import { convertRequestToOpenAI } from '../converters/request';
 import { isAzureOpenAIEndpoint } from '../utils/provider';
 import { convertResponseToAnthropic, createErrorResponse } from '../converters/response';
+import { convertXmlResponseToAnthropic } from '../converters/xmlResponse';
 import { streamOpenAIToAnthropic } from '../converters/streaming';
 import { streamXmlOpenAIToAnthropic } from '../converters/xmlStreaming';
 import { validateAnthropicRequest, formatValidationErrors } from '../utils/validation';
@@ -129,6 +130,7 @@ export function createMessagesHandler(config: ActiveAdapterConfig) {
           reply,
           anthropicRequest.model,
           config.baseUrl,
+          toolStyle,
           log
         );
       }
@@ -155,6 +157,7 @@ async function handleNonStreamingRequest(
   reply: FastifyReply,
   originalModel: string,
   provider: string,
+  toolStyle: 'native' | 'xml',
   log: RequestLogger
 ): Promise<void> {
   log.debug('Making non-streaming request');
@@ -165,7 +168,7 @@ async function handleNonStreamingRequest(
   });
 
   log.debug('Response received', {
-    finishReason: response.choices[0]?.finish_reason,
+    finishReason: response.choices?.[0]?.finish_reason,
     usage: response.usage,
   });
 
@@ -182,7 +185,10 @@ async function handleNonStreamingRequest(
     });
   }
 
-  const anthropicResponse = convertResponseToAnthropic(response as any, originalModel);
+  const anthropicResponse =
+    toolStyle === 'xml'
+      ? convertXmlResponseToAnthropic(response as any, originalModel)
+      : convertResponseToAnthropic(response as any, originalModel);
   reply.send(anthropicResponse);
 }
 
