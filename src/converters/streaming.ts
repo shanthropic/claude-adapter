@@ -83,6 +83,7 @@ interface StreamingState {
   hasStarted: boolean;
   textContent: string;
   textBlockOpen: boolean;
+  finishReason: string | null;
 }
 
 /**
@@ -107,6 +108,7 @@ export async function streamOpenAIToAnthropic(
     hasStarted: false,
     textContent: '',
     textBlockOpen: false,
+    finishReason: null,
   };
 
   // Access the underlying Node.js response for SSE streaming
@@ -180,6 +182,7 @@ function processChunk(chunk: OpenAIStreamChunk, state: StreamingState, raw: any)
 
   // Handle finish reason
   if (choice.finish_reason) {
+    state.finishReason = choice.finish_reason;
     if (state.textBlockOpen) {
       sendContentBlockStop(state.contentBlockIndex, raw);
       state.textBlockOpen = false;
@@ -328,7 +331,13 @@ function sendContentBlockStop(index: number, raw: any): void {
 function finishStream(state: StreamingState, raw: any): void {
   // Determine stop reason
   const hasToolCalls = state.currentToolCalls.size > 0;
-  const stopReason = hasToolCalls ? 'tool_use' : 'end_turn';
+  const stopReason = hasToolCalls
+    ? 'tool_use'
+    : state.finishReason === 'length'
+      ? 'max_tokens'
+      : state.finishReason === 'stop'
+        ? 'end_turn'
+        : 'end_turn';
 
   // Record token usage
   recordUsage({

@@ -291,6 +291,20 @@ describe('Streaming Converter', () => {
       expect(messageDelta!.data.delta.stop_reason).toBe('tool_use');
     });
 
+    it('should map an upstream length finish reason to max_tokens', async () => {
+      const mockRaw = new MockRawResponse();
+      const mockReply = { raw: mockRaw } as any;
+      const stream = createMockStream([
+        { choices: [{ delta: { content: 'Truncated' }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'length' }] },
+      ]);
+
+      await streamOpenAIToAnthropic(stream as any, mockReply, 'claude-4-opus');
+
+      const messageDelta = mockRaw.getEvents().find((event) => event.data.type === 'message_delta');
+      expect(messageDelta?.data.delta.stop_reason).toBe('max_tokens');
+    });
+
     it('should handle usage information from chunks', async () => {
       const mockRaw = new MockRawResponse();
       const mockReply = { raw: mockRaw } as any;
