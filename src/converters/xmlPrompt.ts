@@ -24,7 +24,7 @@ export function generateXmlToolInstructions(tools: AnthropicToolDefinition[]): s
 
     const toolDefinitions = tools.map(t => {
         const schemaJson = JSON.stringify(t.input_schema, null, 2);
-        return `- **${t.name}**: ${escapeXml(t.description)}
+        return `- **${t.name}**: ${escapeXml(t.description ?? '')}
   Parameters: ${schemaJson}`;
     }).join('\n\n');
 

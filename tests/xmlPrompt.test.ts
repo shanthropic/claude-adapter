@@ -37,6 +37,14 @@ describe('XML Prompt Generator', () => {
             expect(result).toContain('Available Tools');
         });
 
+        it('should handle an omitted optional tool description', () => {
+            const result = generateXmlToolInstructions([
+                { name: 'lookup', input_schema: { type: 'object' } }
+            ] as AnthropicToolDefinition[]);
+            expect(result).toContain('lookup');
+            expect(result).toContain('Parameters:');
+        });
+
         it('should generate instructions for multiple tools', () => {
             const tools: AnthropicToolDefinition[] = [
                 {

@@ -29,9 +29,9 @@ export function validateAnthropicRequest(body: unknown): ValidationResult {
 
   // Required field: max_tokens
   if (request.max_tokens === undefined || typeof request.max_tokens !== 'number') {
-    errors.push({ field: 'max_tokens', message: 'max_tokens is required and must be a number' });
-  } else if (request.max_tokens <= 0) {
-    errors.push({ field: 'max_tokens', message: 'max_tokens must be a positive number' });
+    errors.push({ field: 'max_tokens', message: 'max_tokens is required and must be an integer' });
+  } else if (!Number.isInteger(request.max_tokens) || request.max_tokens <= 0) {
+    errors.push({ field: 'max_tokens', message: 'max_tokens must be a positive integer' });
   }
 
   // Required field: messages
@@ -48,6 +48,47 @@ export function validateAnthropicRequest(body: unknown): ValidationResult {
   }
 
   // Optional field validations
+  if (request.system !== undefined && typeof request.system !== 'string') {
+    if (!Array.isArray(request.system)) {
+      errors.push({ field: 'system', message: 'system must be a string or an array of text blocks' });
+    } else {
+      request.system.forEach((block, index) => {
+        if (!block || typeof block !== 'object' || Array.isArray(block)) {
+          errors.push({ field: `system[${index}]`, message: 'system block must be a text block' });
+          return;
+        }
+        const systemBlock = block as Record<string, unknown>;
+        if (systemBlock.type !== 'text' || typeof systemBlock.text !== 'string') {
+          errors.push({ field: `system[${index}]`, message: 'system block must have type "text" and a string text value' });
+        }
+      });
+    }
+  }
+
+  if (request.tools !== undefined) {
+    if (!Array.isArray(request.tools)) {
+      errors.push({ field: 'tools', message: 'tools must be an array' });
+    } else {
+      request.tools.forEach((tool, index) => {
+        const field = `tools[${index}]`;
+        if (!tool || typeof tool !== 'object' || Array.isArray(tool)) {
+          errors.push({ field, message: 'tool must be an object' });
+          return;
+        }
+        const definition = tool as Record<string, unknown>;
+        if (typeof definition.name !== 'string' || definition.name.length === 0) {
+          errors.push({ field: `${field}.name`, message: 'tool name is required and must be a non-empty string' });
+        }
+        if (!definition.input_schema || typeof definition.input_schema !== 'object' || Array.isArray(definition.input_schema)) {
+          errors.push({ field: `${field}.input_schema`, message: 'tool input_schema is required and must be an object' });
+        }
+        if (definition.description !== undefined && typeof definition.description !== 'string') {
+          errors.push({ field: `${field}.description`, message: 'tool description must be a string' });
+        }
+      });
+    }
+  }
+
   if (request.temperature !== undefined) {
     if (
       typeof request.temperature !== 'number' ||

@@ -57,6 +57,45 @@ describe('Request Validation', () => {
             expect(result.errors.some(e => e.field === 'max_tokens')).toBe(true);
         });
 
+        it.each([1.5, 0])('should reject non-positive or fractional max_tokens %p', max_tokens => {
+            const result = validateAnthropicRequest({
+                model: 'claude-4-opus', max_tokens, messages: [{ role: 'user', content: 'Hello' }]
+            });
+            expect(result.valid).toBe(false);
+            expect(result.errors.some(e => e.field === 'max_tokens')).toBe(true);
+        });
+
+        it('should accept string system prompts and arrays of text blocks', () => {
+            for (const system of ['Be concise', [{ type: 'text', text: 'Be concise' }]]) {
+                const result = validateAnthropicRequest({
+                    model: 'claude-4-opus', max_tokens: 10, system, messages: [{ role: 'user', content: 'Hello' }]
+                });
+                expect(result.valid).toBe(true);
+            }
+        });
+
+        it('should reject malformed system prompts and tool definitions', () => {
+            const systemResult = validateAnthropicRequest({
+                model: 'claude-4-opus', max_tokens: 10, system: {}, messages: [{ role: 'user', content: 'Hello' }]
+            });
+            expect(systemResult.valid).toBe(false);
+
+            const toolsResult = validateAnthropicRequest({
+                model: 'claude-4-opus', max_tokens: 10, tools: [null], messages: [{ role: 'user', content: 'Hello' }]
+            });
+            expect(toolsResult.valid).toBe(false);
+            expect(toolsResult.errors.some(e => e.field === 'tools[0]')).toBe(true);
+        });
+
+        it('should allow a tool without an optional description', () => {
+            const result = validateAnthropicRequest({
+                model: 'claude-4-opus', max_tokens: 10,
+                tools: [{ name: 'lookup', input_schema: { type: 'object' } }],
+                messages: [{ role: 'user', content: 'Hello' }]
+            });
+            expect(result.valid).toBe(true);
+        });
+
         it('should reject missing messages field', () => {
             const request = {
                 model: 'claude-4-opus',
