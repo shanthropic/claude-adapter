@@ -48,18 +48,19 @@ export function createServer(config: ActiveAdapterConfig): ProxyServer {
       }
     },
     stop: async (timeout: number = DEFAULT_SHUTDOWN_TIMEOUT): Promise<void> => {
-      // Create a timeout promise for force shutdown
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let gracefulClose: Promise<void>;
       const forceShutdown = new Promise<void>((resolve) => {
         timeoutId = setTimeout(() => {
           logger.warn('Graceful shutdown timeout exceeded, forcing close');
+          app.server.closeAllConnections();
           resolve();
         }, timeout);
       });
 
       try {
-        // Race between graceful close and timeout
-        await Promise.race([app.close(), forceShutdown]);
+        gracefulClose = app.close();
+        await Promise.race([gracefulClose, forceShutdown]);
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
       }
@@ -71,9 +72,13 @@ export function createServer(config: ActiveAdapterConfig): ProxyServer {
  * Find an available port starting from the preferred port
  */
 export async function findAvailablePort(preferredPort: number): Promise<number> {
+  if (!Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) {
+    throw new Error(`Invalid port ${preferredPort}. Port must be between 0 and 65535.`);
+  }
+
   const net = await import('net');
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const server = net.createServer();
 
     server.listen(preferredPort, '127.0.0.1', () => {
@@ -82,8 +87,15 @@ export async function findAvailablePort(preferredPort: number): Promise<number> 
       server.close(() => resolve(port));
     });
 
-    server.on('error', () => {
-      // Port is in use, try next port
+    server.on('error', (err: Error & { code?: string }) => {
+      if (err.code !== 'EADDRINUSE') {
+        reject(err);
+        return;
+      }
+      if (preferredPort >= 65535) {
+        reject(new Error(`No available port found at or above ${preferredPort}.`));
+        return;
+      }
       resolve(findAvailablePort(preferredPort + 1));
     });
   });

@@ -1,5 +1,5 @@
 // Tests for server setup (no port binding)
-import { createServer } from '../src/server';
+import { createServer, findAvailablePort } from '../src/server';
 import { ActiveAdapterConfig } from '../src/types/config';
 
 // Mock logger
@@ -130,6 +130,30 @@ describe('Server', () => {
       expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       expect(server.app.server.address()).toMatchObject({ address: '127.0.0.1' });
       await server.stop();
+    });
+
+    it('should close active connections when graceful shutdown times out', async () => {
+      const net = await import('net');
+      const server = createServer(testConfig);
+      const url = await server.start(0);
+      const socket = net.createConnection(Number(new URL(url).port), '127.0.0.1');
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('error', reject);
+      });
+      socket.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+
+      await server.stop(25);
+      await new Promise<void>((resolve) => {
+        if (socket.destroyed) resolve();
+        else socket.once('close', resolve);
+      });
+      expect(socket.destroyed).toBe(true);
+    });
+
+    it('should reject ports outside the valid range', async () => {
+      await expect(findAvailablePort(65536)).rejects.toThrow('between 0 and 65535');
+      await expect(findAvailablePort(-1)).rejects.toThrow('between 0 and 65535');
     });
   });
 });
