@@ -42,7 +42,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shantoislamdev/claude-adapter.git"
+    "url": "git+https://github.com/shanthropic/claude-adapter.git"
   },
   "bugs": {
     "url": "https://github.com/shantoislamdev/claude-adapter/issues"

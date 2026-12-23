@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # Required for creating GitHub Releases
-      id-token: write # Required for generating provenance statements
+      id-token: write # Required for npm OIDC authentication and provenance
 
     steps:
       - name: Checkout repository
@@ -21,6 +21,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Upgrade npm
         run: npm install -g npm@latest
