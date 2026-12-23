@@ -6,6 +6,17 @@ The format follows **Keep a Changelog** and this project adheres to **Semantic V
 
 ---
 
+## [2.2.2] — 2026-12-23
+
+### Fixed
+
+- Parsed XML tool calls in both streaming and non-streaming responses, and excluded unfinished ` thinking` blocks from XML stream output.
+- Reported `max_tokens` as the stop reason when streaming finishes due to the upstream token limit.
+- Rejected malformed `system`, `tools`, and non-integer `max_tokens` request fields with a controlled `400` error.
+- Bounded automatic port scanning at port `65535` and forced remaining connections closed after the shutdown timeout.
+
+---
+
 ## [2.2.1] — 2026-07-19
 
 ### Security

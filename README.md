@@ -180,7 +180,7 @@ For detailed type definitions and function signatures, please consult the [API D
 | Text Generation       |       ✅       | Full fidelity              |
 | System Prompts        |       ✅       | Mapped to 'system' role    |
 | Real-time Streaming   |       ✅       | SSE event translation      |
-| Tool/Function Calling |       ✅       | Bidirectional mapping      |
+| Tool/Function Calling |       ✅       | Native and XML modes      |
 | Context Preservation  |       ✅       | Multi-turn history support |
 | Token Limits          |       ✅       | Parameter pass-through     |
 | Sampling (Temp/Top P) |       ✅       | Parameter pass-through     |
@@ -196,7 +196,7 @@ For detailed type definitions and function signatures, please consult the [API D
 <details>
 <summary><strong>EADDRINUSE: Port collision</strong></summary>
 
-If the default port `3080` is occupied by another process, launch the adapter on an alternative port:
+If the default port `3080` is occupied, the adapter automatically tries the next available port up to `65535` and reports the URL it selected. To start the search from a different port:
 
 ```bash
 claude-adapter --port 3000
@@ -260,7 +260,7 @@ cd claude-adapter
 # Install dependencies
 npm install
 
-# Start the development server with hot-reload
+# Start the development server from source
 npm run dev
 
 # Execute the test suite

@@ -22,6 +22,7 @@ Thank you for your interest in contributing to Claude Adapter! This document pro
     - [TypeScript](#typescript)
     - [Naming Conventions](#naming-conventions)
     - [Code Formatting](#code-formatting)
+  - [Releasing](#releasing)
   - [Questions?](#questions)
 
 ---
@@ -169,6 +170,21 @@ We use Prettier for code formatting:
 ```bash
 npm run format
 ```
+
+---
+
+## Releasing
+
+Pushes to `main` run CI checks only and do not publish the package.
+
+To publish, update the `version` in `package.json`, commit it, and push a matching tag such as `v2.2.2`:
+
+```bash
+git tag v2.2.2
+git push origin v2.2.2
+```
+
+Pushing a `v*` tag runs `.github/workflows/publish.yml`, which runs the tests and build, publishes to npm with provenance, and creates a GitHub Release. The workflow has no npm token configured and requests `id-token: write`, so npm trusted publishing (OIDC) must be configured for this repository on npm.
 
 ---
 

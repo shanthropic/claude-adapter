@@ -23,17 +23,19 @@ Authorization: Bearer <proxyAuthToken>
 ```typescript
 {
   model: string;           // Required: Upstream model name (passed through)
-  max_tokens: number;      // Required: Maximum tokens in response
+  max_tokens: number;      // Required: Positive integer maximum tokens in response
   messages: Message[];     // Required: Array of conversation messages
-  system?: string | AnthropicSystemContent[]; // Optional: System prompt
+  system?: string | AnthropicSystemContent[]; // Optional: String or text blocks
   temperature?: number;    // Optional: 0-1, sampling temperature
   top_p?: number;          // Optional: 0-1, nucleus sampling
   stream?: boolean;        // Optional: Enable streaming responses
   stop_sequences?: string[]; // Optional: Stop sequences
-  tools?: Tool[];          // Optional: Tool definitions
+  tools?: Tool[];          // Optional: Each tool needs name and input_schema
   tool_choice?: ToolChoice; // Optional: Tool selection preference
 }
 ```
+
+`max_tokens` must be a positive integer. `system` must be a string or an array of `{ type: 'text', text: string }` blocks. Each tool requires a non-empty `name` and an object `input_schema`; `description` is optional and, when provided, must be a string.
 
 **Message Format:**
 
@@ -74,6 +76,8 @@ Server-Sent Events (SSE) with the following event types:
 - `content_block_stop` - End of a content block
 - `message_delta` - Final message metadata with stop_reason
 - `message_stop` - Stream complete
+
+An upstream `finish_reason` of `length` maps to `max_tokens` in both streaming and non-streaming responses. In XML tool-calling mode, both response modes parse `<tool_code name="...">...</tool_code>` blocks into `tool_use` content, and ` thinking` blocks are excluded from text output.
 
 ---
 
@@ -121,6 +125,25 @@ Converts an OpenAI Chat Completion response to Anthropic format.
 import { convertResponseToAnthropic } from 'claude-adapter';
 
 const anthropicResponse = convertResponseToAnthropic(openaiResponse, 'claude-4-opus');
+```
+
+**Parameters:**
+
+- `openaiResponse: OpenAIChatResponse` - The OpenAI response
+- `originalModelRequested: string` - Model name to include in response
+
+**Returns:** `AnthropicMessageResponse`
+
+---
+
+### convertXmlResponseToAnthropic
+
+Converts an OpenAI Chat Completion response produced in XML tool-calling mode to Anthropic format, extracting `<tool_code>` blocks into `tool_use` content blocks.
+
+```typescript
+import { convertXmlResponseToAnthropic } from 'claude-adapter';
+
+const anthropicResponse = convertXmlResponseToAnthropic(openaiResponse, 'claude-4-opus');
 ```
 
 **Parameters:**
